@@ -1,125 +1,99 @@
 import logging
 from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Annotated, Optional
-
+import grpc
 from fastapi import Header, Depends
 from sqlmodel import Session
 from pydantic import BaseModel
 
+from account_pb2 import GetTenantRequest, LoginRequest, TenantReply
+from account_pb2_grpc import AuthStub, AccountStub
 from app.configs import app_config
 from app.core.database import engine
+from app.core.exception import UnauthorizedException, PermissionDeniedException
 from app.extensions.ext_storage import S3Storage
 from typing import Annotated  # 移除 Optional
 
+from app.models.base import CurrentAccount
+from app.models.enums import TenantAccountRole
+
 logger = logging.getLogger(__name__)
 
-
-class CurrentAccount(BaseModel):
-    """当前用户信息模型"""
-    id: int
-    name: str
-    role: str
-    tenant_admin: bool
-    current_tenant_id: int
-    status: str
-    created_at: datetime
-    current_tenant_name: str
-    dataset_support: bool
-    tenant_account_id: int
-    tenant_graph_server_endpoint: str | None = None
-    tenant_graph_server_api_key: str | None = None
-
-
-class TenantReply(BaseModel):
-    """租户信息模型"""
-    id: int
-    name: str
-    status: str
-    created_at: datetime
-
-
-# async def get_current_user(authorization: Annotated[str, Header()]) -> CurrentAccount:
-#     """
-#     获取当前用户信息（写死返回固定管理员）
-#     """
-#     logger.debug(f"get_current_user authorization: {authorization}")
-#
-#     # 写死返回固定管理员用户
-#     return CurrentAccount(
-#         id=1,
-#         name="Admin",
-#         role="admin",
-#         tenant_admin=True,
-#         current_tenant_id=1,
-#         status="active",
-#         created_at=datetime(2024, 1, 1, 0, 0, 0),
-#         current_tenant_name="默认租户",
-#         dataset_support=True,
-#         tenant_account_id=1,
-#         tenant_graph_server_endpoint="http://localhost:8080",
-#         tenant_graph_server_api_key="mock-api-key-123456"
-#     )
-
-async def get_current_user(
-    authorization: Annotated[Optional[str], Header()] = "mock-token-for-dev"  # 设置默认值
-) -> CurrentAccount:
-    """
-    获取当前用户信息（开发环境写死返回固定管理员）
-    """
+async def get_current_user(authorization: Annotated[str, Header()]):
+    # 根据authorization信息获取当前用户信息
     logger.debug(f"get_current_user authorization: {authorization}")
+    with get_auth_grpc_client() as client:
+        try:
+            account_reply = client.LoginRequired(LoginRequest(token=authorization))
+            if not account_reply.dataset_support:
+                logger.info(f"current_user none dataset support, account_reply: {account_reply}")
+                raise PermissionDeniedException()
+            return CurrentAccount(
+                id=account_reply.id,
+                name=account_reply.name,
+                role=account_reply.role,
+                tenant_admin=account_reply.role in {TenantAccountRole.OWNER, TenantAccountRole.ADMIN},
+                current_tenant_id=account_reply.current_tenant_id,
+                status=account_reply.status,
+                created_at=account_reply.created_at,
+                current_tenant_name=account_reply.current_tenant_name,
+                dataset_support=account_reply.dataset_support,
+                tenant_account_id=account_reply.tenant_account_id,
+                tenant_graph_server_endpoint=account_reply.tenant_graph_server_endpoint,
+                tenant_graph_server_api_key=account_reply.tenant_graph_server_api_key,
+            )
+        except grpc.RpcError as e:
+            logger.error(f"get_current_user authorization: {authorization}, error: {e}")
+            raise UnauthorizedException()
 
-    # 写死返回固定管理员用户
-    return CurrentAccount(
-        id=1,
-        name="Admin",
-        role="admin",
-        tenant_admin=True,
-        current_tenant_id=1,
-        status="active",
-        created_at=datetime(2024, 1, 1, 0, 0, 0),
-        current_tenant_name="默认租户",
-        dataset_support=True,
-        tenant_account_id=1,
-        tenant_graph_server_endpoint="http://localhost:8080",
-        tenant_graph_server_api_key="mock-api-key-123456"
-    )
 
-async def get_current_tenant(authorization: Annotated[str, Header()]) -> TenantReply:
-    """
-    获取当前租户信息（写死返回固定租户）
-    """
+async def get_current_tenant(authorization: Annotated[str, Header()]):
+    # 校验authorization信息
     logger.debug(f"get_current_tenant authorization: {authorization}")
+    auth_scheme, auth_token = authorization.split(None, 1)
+    if auth_scheme.lower() != "bearer":
+        raise UnauthorizedException(detail="无效的授权格式,要求'Bearer <api-key>'格式")
+    with get_account_grpc_client() as client:
+        try:
+            tenant_reply = client.GetTenantInfo(GetTenantRequest(id=auth_token))
+            return tenant_reply
+        except grpc.RpcError as e:
+            logger.error(f"get_current_tenant authorization: {authorization}, error: {e}")
+            raise UnauthorizedException()
 
-    # 写死返回固定租户信息
-    return TenantReply(
-        id=1,
-        name="默认租户",
-        status="active",
-        created_at=datetime(2024, 1, 1, 0, 0, 0)
-    )
 
-
-async def get_token_header(authorization: Annotated[str, Header()]) -> str:
-    """
-    获取请求头中的 Authorization Token
-    """
+async def get_token_header(authorization: Annotated[str, Header()]):
+    # 获取header中的参数
     return authorization
 
 
 def get_db() -> Generator[Session, None, None]:
-    """
-    获取数据库会话
-    """
     with Session(engine) as session:
         yield session
 
 
-def get_storage() -> S3Storage:
-    """
-    获取存储实例
-    """
-    return S3Storage()
+@contextmanager
+def get_auth_grpc_client() -> Generator[AuthStub, None, None]:
+    channel = grpc.insecure_channel(app_config.ACCOUNT_GRPC_CLIENT_SERVER)
+    try:
+        yield AuthStub(channel)
+    finally:
+        channel.close()
+
+
+@contextmanager
+def get_account_grpc_client() -> Generator[AccountStub, None, None]:
+    channel = grpc.insecure_channel(app_config.ACCOUNT_GRPC_CLIENT_SERVER)
+    try:
+        yield AccountStub(channel)
+    finally:
+        channel.close()
+
+
+def get_storage():
+    return Storage()
 
 
 # ==================== 依赖注入类型别名 ====================

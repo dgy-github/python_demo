@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(
     prefix="/files",
     tags=["文件"],
-    # dependencies=[Depends(get_current_user)]
+    dependencies=[Depends(get_current_user)]
 )
 
 

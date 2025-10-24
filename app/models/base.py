@@ -40,3 +40,17 @@ class Message(BaseModel):
             }
         }
     }
+
+class CurrentAccount(BaseModel):
+    id: str
+    name: str
+    role: str
+    tenant_admin: Optional[bool] = False
+    current_tenant_id: str
+    status: str
+    created_at: float
+    current_tenant_name: str
+    dataset_support: bool
+    tenant_account_id: str
+    tenant_graph_server_endpoint: Optional[str | None] = None
+    tenant_graph_server_api_key: Optional[str | None] = None
