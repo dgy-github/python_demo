@@ -10,6 +10,6 @@ WORKDIR /workspace
 COPY entrypoint.sh /
 RUN chmod +x /entrypoint.sh
 COPY app /workspace/app
-COPY account_grpc /workspace/account_grpc
+COPY grpc /workspace/grpc
 
 ENTRYPOINT ["/bin/bash", "/entrypoint.sh"]
