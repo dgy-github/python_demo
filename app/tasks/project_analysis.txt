@@ -1,0 +1,154 @@
+================================================================================
+项目结构分析
+================================================================================
+
+## 目录结构
+
+./
+  analyze_project.py
+  project_analysis.txt
+  __init__.py
+
+================================================================================
+
+## Python 文件内容
+
+
+### .\analyze_project.py
+```python
+# save as analyze_project.py
+import os
+from pathlib import Path
+
+
+def analyze_project(root_dir='.', output_file='project_analysis.txt'):
+    ignore = {'.git', '__pycache__', '.venv', 'venv', 'node_modules'}
+
+    with open(output_file, 'w', encoding='utf-8') as f:
+        f.write("=" * 80 + "\n")
+        f.write("项目结构分析\n")
+        f.write("=" * 80 + "\n\n")
+
+        # 1. 目录结构
+        f.write("## 目录结构\n\n")
+        for root, dirs, files in os.walk(root_dir):
+            dirs[:] = [d for d in dirs if d not in ignore]
+            level = root.replace(root_dir, '').count(os.sep)
+            indent = ' ' * 2 * level
+            f.write(f'{indent}{os.path.basename(root)}/\n')
+            subindent = ' ' * 2 * (level + 1)
+            for file in files:
+                f.write(f'{subindent}{file}\n')
+
+        f.write("\n" + "=" * 80 + "\n\n")
+
+        # 2. Python 文件内容
+        f.write("## Python 文件内容\n\n")
+        for root, dirs, files in os.walk(root_dir):
+            dirs[:] = [d for d in dirs if d not in ignore]
+            for file in files:
+                if file.endswith('.py'):
+                    filepath = os.path.join(root, file)
+                    f.write(f"\n### {filepath}\n")
+                    f.write("```python\n")
+                    try:
+                        with open(filepath, 'r', encoding='utf-8') as pf:
+                            f.write(pf.read())
+                    except Exception as e:
+                        f.write(f"# 读取失败: {e}\n")
+                    f.write("\n```\n\n")
+
+        # 3. 配置文件
+        f.write("\n" + "=" * 80 + "\n\n")
+        f.write("## 配置文件\n\n")
+        config_files = ['pyproject.toml', 'requirements.txt', 'setup.py',
+                        'setup.cfg', '.env', 'config.py']
+        for config in config_files:
+            if os.path.exists(config):
+                f.write(f"\n### {config}\n")
+                f.write("```\n")
+                try:
+                    with open(config, 'r', encoding='utf-8') as cf:
+                        f.write(cf.read())
+                except Exception as e:
+                    f.write(f"# 读取失败: {e}\n")
+                f.write("\n```\n\n")
+
+
+if __name__ == "__main__":
+    analyze_project()
+    print("✓ 分析完成！请查看 project_analysis.txt")
+    print("  将此文件内容复制给 AI 助手进行深度分析")
+
+```
+
+
+### .\__init__.py
+```python
+import pytz
+from celery import Celery
+from celery.schedules import crontab
+
+from app.configs import app_config
+
+celery_app = Celery(
+    'rag-tasks',
+    broker=app_config.CELERY_BROKER_URL,
+    # backend=app_config.CELERY_BACKEND,
+    task_ignore_result=True,
+    include=[
+        'app.tasks.batch_document_parse_task',
+        'app.tasks.document_parse_task',
+        'app.tasks.document_chunk_task',
+        'app.tasks.update_document_chunk_hit_task',
+        'app.tasks.clean_dataset_task',
+        'app.tasks.update_document_embedding_task',
+        'app.tasks.clean_document_embedding_task',
+        'app.tasks.add_document_embedding_task',
+        'app.tasks.add_document_chunk_embedding_task',
+        'app.tasks.update_document_chunk_embedding_task',
+        'app.tasks.document_re_parse_task',
+        'app.tasks.document_re_chunk_task',
+        'app.tasks.document_qa_generate_task',
+        'app.tasks.document_metadata_extract_task',
+        'app.tasks.external_dataset_import_task',
+        'app.tasks.clean_document_lightrag_task'
+    ]
+)
+
+celery_app.conf.update(
+    result_backend=app_config.CELERY_RESULT_BACKEND,
+    broker_connection_retry_on_startup=True,
+    worker_log_format=app_config.LOG_FORMAT,
+    worker_task_log_format=app_config.LOG_FORMAT,
+    worker_hijack_root_logger=False,
+    timezone=pytz.timezone(app_config.LOG_TZ or "UTC"),
+)
+
+if app_config.LOG_FILE:
+    celery_app.conf.update(
+        worker_logfile=app_config.LOG_FILE,
+    )
+
+celery_app.set_default()
+
+imports = [
+    "app.schedules.refresh_feishu_doc_dataset_task",
+]
+
+beat_schedule = {
+    "refresh_feishu_doc_dataset_task": {
+        "task": "app.schedules.refresh_feishu_doc_dataset_task.refresh_feishu_doc_dataset_task",
+        "schedule": crontab(minute=0),
+    }
+}
+
+celery_app.conf.update(beat_schedule=beat_schedule, imports=imports)
+
+```
+
+
+================================================================================
+
+## 配置文件
+
