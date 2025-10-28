@@ -106,7 +106,76 @@ async def create_fabric_attribute(
         logger.error(f"创建面料数据失败, 错误: {str(e)}")
         raise HTTPException(status_code=500, detail="创建面料数据失败")
 
-
+#
+# @router.put(
+#     "/{fabric_attribute_id}",
+#     summary="更新面料数据",
+#     description="""
+#     更新面料数据，支持更新属性信息和图片绑定
+#
+#     **业务规则:**
+#     - 可以只更新属性信息，不更新图片
+#     - 如果更新图片，必须符合数量规则（1张主图）
+#     - 更新图片会软删除旧的图片绑定，创建新的绑定
+#
+#     **请求示例:**
+#     ```json
+#     {
+#       "fabric_data": {
+#         "color": "深蓝色",
+#         "remark": "更新备注"
+#       },
+#       "images": [
+#         {
+#           "upload_file_id": "new_file_id",
+#           "image_type": "main",
+#           "sort_order": 0,
+#           "description": "新主图"
+#         }
+#       ]
+#     }
+#     ```
+#     """,
+#     response_model=FabricAttributePublic,
+#     responses={
+#         200: {"description": "更新成功"},
+#         400: {"description": "请求参数错误"},
+#         401: {"description": "未授权"},
+#         404: {"description": "面料数据不存在"},
+#         500: {"description": "服务器内部错误"}
+#     }
+# )
+# async def update_fabric_attribute(
+#         session: SessionDep,
+#         current_user: CurrentUser,
+#         fabric_attribute_id: str,
+#         fabric_data: FabricAttributeUpdate = Body(..., description="面料属性信息"),
+#         images: Optional[list[FabricImageCreate]] = Body(None, description="图片列表（可选）")
+# ):
+#     """更新面料数据"""
+#     try:
+#         fabric_attribute = FabricAttributeService.update(
+#             session=session,
+#             user_id=current_user.id,
+#             fabric_attribute_id=fabric_attribute_id,
+#             fabric_data=fabric_data,
+#             images=images
+#         )
+#
+#         # 加载完整信息（包含图片）
+#         fabric_attribute = FabricAttributeService.get_by_id(
+#             session=session,
+#             fabric_attribute_id=fabric_attribute.id,
+#             include_images=True
+#         )
+#
+#         return FabricAttributePublic.model_validate(fabric_attribute)
+#
+#     except BadRequestException as e:
+#         raise HTTPException(status_code=400, detail=str(e))
+#     except Exception as e:
+#         logger.error(f"更新面料数据失败: {fabric_attribute_id}, 错误: {str(e)}")
+#         raise HTTPException(status_code=500, detail="更新面料数据失败")
 @router.put(
     "/{fabric_attribute_id}",
     summary="更新面料数据",
@@ -115,22 +184,32 @@ async def create_fabric_attribute(
 
     **业务规则:**
     - 可以只更新属性信息，不更新图片
-    - 如果更新图片，必须符合数量规则（1张主图）
+    - 如果更新图片，必须符合数量规则（1张主图，5-10张辅图）
     - 更新图片会软删除旧的图片绑定，创建新的绑定
 
     **请求示例:**
     ```json
     {
-      "fabric_data": {
-        "color": "深蓝色",
-        "remark": "更新备注"
-      },
+      "product_name": "纯棉斜纹布",
+      "production_code": "CT-2024-001",
+      "composition": "100%棉",
+      "weight": "200g/m²",
+      "color": "深蓝色",
+      "elasticity": "no_stretch",
+      "pattern": "twill",
+      "remark": "更新备注",
       "images": [
         {
-          "upload_file_id": "new_file_id",
+          "upload_file_id": "7386633859489767424",
           "image_type": "main",
           "sort_order": 0,
           "description": "新主图"
+        },
+        {
+          "upload_file_id": "7386633859489767425",
+          "image_type": "auxiliary",
+          "sort_order": 1,
+          "description": "细节图1"
         }
       ]
     }
@@ -149,11 +228,13 @@ async def update_fabric_attribute(
         session: SessionDep,
         current_user: CurrentUser,
         fabric_attribute_id: str,
-        fabric_data: FabricAttributeUpdate = Body(..., description="面料属性信息"),
-        images: Optional[list[FabricImageCreate]] = Body(None, description="图片列表（可选）")
+        fabric_data: FabricAttributeUpdate  # ✅ 直接使用 FabricAttributeUpdate
 ):
     """更新面料数据"""
     try:
+        # ✅ 从 fabric_data 中提取 images
+        images = fabric_data.images if hasattr(fabric_data, 'images') else None
+
         fabric_attribute = FabricAttributeService.update(
             session=session,
             user_id=current_user.id,
@@ -448,7 +529,7 @@ async def list_fabric_attributes(
             # 构造响应对象
             data_with_names.append(FabricAttributePublic(**item_dict))
         return FabricAttributesPublic(
-            data=[FabricAttributePublic.model_validate(item) for item in result["data"]],
+            data=data_with_names,
             total=result["total"],
             page=result["page"],  # ✅ 新增
             page_size=result["page_size"],  # ✅ 新增

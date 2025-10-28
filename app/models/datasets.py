@@ -9,7 +9,7 @@ from sqlmodel import Field, Relationship, SQLModel
 
 from app.lib.snowflake import next_id
 from app.models.base import SnowflakeSQLModel
-from pydantic import computed_field
+from pydantic import computed_field,ConfigDict
 from app.configs import app_config
 
 class FileSource(enum.StrEnum):
@@ -392,15 +392,50 @@ class FabricAttributeCreate(FabricAttributeBase):
 
 
 class FabricAttributeUpdate(SQLModel):
-    """更新面料属性模型"""
-    product_name: Optional[str] = Field(None, max_length=255)
-    production_code: Optional[str] = Field(None, max_length=255)
-    composition: Optional[str] = Field(None, max_length=500)
-    weight: Optional[str] = Field(None, max_length=100)
-    color: Optional[str] = Field(None, max_length=100)
-    elasticity: Optional[FabricElasticity] = None
-    pattern: Optional[FabricPattern] = None
-    remark: Optional[str] = Field(None, max_length=1000)
+    """面料属性更新模型"""
+    product_name: Optional[str] = Field(None, max_length=200, description="产品名称")
+    production_code: Optional[str] = Field(None, max_length=100, description="生产标号")
+    composition: Optional[str] = Field(None, max_length=200, description="成份")
+    weight: Optional[str] = Field(None, max_length=100, description="克重")
+    color: Optional[str] = Field(None, max_length=100, description="颜色")
+    elasticity: Optional[str] = Field(None, max_length=50, description="弹力")
+    pattern: Optional[str] = Field(None, max_length=50, description="纹样")
+    remark: Optional[str] = Field(None, max_length=500, description="备注")
+
+    # ✅ 新增 images 字段，与创建接口保持一致
+    images: Optional[list[FabricImageCreate]] = Field(
+        default=None,
+        description="图片列表（可选，如果提供则更新图片）"
+    )
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "product_name": "纯棉斜纹布",
+                "production_code": "CT-2024-001",
+                "composition": "100%棉",
+                "weight": "200g/m²",
+                "color": "深蓝色",
+                "elasticity": "no_stretch",
+                "pattern": "twill",
+                "remark": "更新备注",
+                "images": [
+                    {
+                        "upload_file_id": "7386633859489767424",
+                        "image_type": "main",
+                        "sort_order": 0,
+                        "description": "新主图"
+                    },
+                    {
+                        "upload_file_id": "7386633859489767425",
+                        "image_type": "auxiliary",
+                        "sort_order": 1,
+                        "description": "细节图1"
+                    }
+                ]
+            }
+        }
+    )
 
 
 class FabricImageUpdate(SQLModel):
