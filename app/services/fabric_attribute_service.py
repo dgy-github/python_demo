@@ -620,8 +620,8 @@ class FabricAttributeService:
                                 )
 
                     # 🔥 手动设置 images 关系
-                    fabric_attribute.images = images
-
+                    fabric_attribute.images = list(images)
+                    session.refresh(fabric_attribute)
                 logger.info(
                     f"查询面料数据列表成功 - "
                     f"总数: {total}, 返回: {len(fabric_attributes)} 条, "

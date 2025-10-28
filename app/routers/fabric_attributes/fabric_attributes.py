@@ -518,18 +518,15 @@ async def list_fabric_attributes(
 
         # ✅ 直接在这里设置创建人名称
         # ✅ 判断 result 和 data 是否存在
-        data_with_names = []
+        data_list = []
         for item in result["data"]:
-            # 将 SQLModel 对象转换为字典
-            item_dict = item.model_dump()
+            public_item = FabricAttributePublic.model_validate(item)
+            # ✅ 直接设置 created_by_name（不要 model_dump）
+            public_item.created_by_name = current_user.name
+            data_list.append(public_item)
 
-            # 添加 created_by_name
-            item_dict["created_by_name"] = current_user.name  # 或 current_user.username
-
-            # 构造响应对象
-            data_with_names.append(FabricAttributePublic(**item_dict))
         return FabricAttributesPublic(
-            data=data_with_names,
+            data=data_list,
             total=result["total"],
             page=result["page"],  # ✅ 新增
             page_size=result["page_size"],  # ✅ 新增
