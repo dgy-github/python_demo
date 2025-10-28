@@ -402,7 +402,7 @@ async def list_fabric_attributes(
         if created_by is None:
             # 如果没有指定 created_by，查询所有数据（不过滤创建人）
             effective_created_by = current_user.id
-            logger.info(f"管理员查询所有数据 - 用户: {current_user.username}")
+            logger.info(f"管理员查询所有数据 - 用户: {current_user.id}")
         else:
             # 如果指定了 created_by，使用指定的值
             effective_created_by = created_by
@@ -413,10 +413,10 @@ async def list_fabric_attributes(
         if created_by and created_by != current_user.id:
             logger.warning(
                 f"普通用户尝试查询其他用户数据 - "
-                f"当前用户: {current_user.username}, "
+                f"当前用户: {current_user.id}, "
                 f"尝试查询: {created_by}"
             )
-        logger.info(f"普通用户查询自己的数据 - 用户: {current_user.username}")
+        logger.info(f"普通用户查询自己的数据 - 用户: {current_user.id}")
         result = FabricAttributeService.list(
             session=session,
             page=page,
