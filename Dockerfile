@@ -11,5 +11,6 @@ COPY entrypoint.sh /
 RUN chmod +x /entrypoint.sh
 COPY app /workspace/app
 COPY grpc /workspace/grpc
+COPY alembic.ini /workspace/alembic.ini
 
 ENTRYPOINT ["/bin/bash", "/entrypoint.sh"]
