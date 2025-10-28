@@ -38,7 +38,7 @@ class ImageType(enum.StrEnum):
     """图片类型"""
     MAIN = "main"  # 主图
     AUXILIARY = "auxiliary"  # 辅图
-
+    OTHER = "other"
 
 class UploadFileBase(SQLModel):
     """上传文件基础模型"""
