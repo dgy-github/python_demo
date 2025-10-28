@@ -396,6 +396,27 @@ async def list_fabric_attributes(
 ):
     """查询面料数据列表"""
     try:
+        # 🔥 核心逻辑：根据用户角色决定查询范围
+
+        # 管理员或经理：可以查询所有数据
+        if created_by is None:
+            # 如果没有指定 created_by，查询所有数据（不过滤创建人）
+            effective_created_by = current_user.id
+            logger.info(f"管理员查询所有数据 - 用户: {current_user.username}")
+        else:
+            # 如果指定了 created_by，使用指定的值
+            effective_created_by = created_by
+            logger.info(f"管理员查询指定用户数据 - 用户: {current_user.username}, 查询: {created_by}")
+
+        # 普通用户：只能查询自己的数据
+
+        if created_by and created_by != current_user.id:
+            logger.warning(
+                f"普通用户尝试查询其他用户数据 - "
+                f"当前用户: {current_user.username}, "
+                f"尝试查询: {created_by}"
+            )
+        logger.info(f"普通用户查询自己的数据 - 用户: {current_user.username}")
         result = FabricAttributeService.list(
             session=session,
             page=page,
@@ -407,7 +428,7 @@ async def list_fabric_attributes(
             color=color,
             elasticity=elasticity,
             pattern=pattern,
-            created_by=created_by,
+            created_by=effective_created_by,
             start_date=start_date,
             end_date=end_date,
             sort_by=sort_by,

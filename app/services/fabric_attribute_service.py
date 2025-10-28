@@ -4,6 +4,7 @@ import logging
 from typing import Optional, Any
 from datetime import datetime
 from sqlmodel import Session, select, or_, and_, func, col
+from sqlalchemy.orm import selectinload
 
 from app.core.exception import BadRequestException
 from app.deps import Storage
@@ -149,14 +150,14 @@ class FabricAttributeService:
                 user_id=user_id
             )
 
-            # 3. 检查图片是否重复
+            # 3. 检查图片是否重复（可选）
             # duplicates = FabricAttributeService.check_duplicate_images(
             #     session=session,
             #     upload_file_ids=upload_file_ids
             # )
             # if duplicates:
             #     raise BadRequestException(
-            #         f"您上传的 {', '.join(duplicates)} 图片已存在，请上传其他图片"
+            #         f"您上传的 {', '.join(duplicates)} 图片已存在,请上传其他图片"
             #     )
 
             # 4. 创建面料属性
@@ -198,7 +199,7 @@ class FabricAttributeService:
             raise
         except Exception as e:
             session.rollback()
-            logger.error(f"面料数据创建失败, 错误: {str(e)}")
+            logger.error(f"面料数据创建失败, 错误: {str(e)}", exc_info=True)
             raise BadRequestException(f"面料数据创建失败: {str(e)}")
 
     @staticmethod
@@ -262,14 +263,14 @@ class FabricAttributeService:
                     user_id=user_id
                 )
 
-                # 检查图片是否重复
+                # 检查图片是否重复（可选）
                 # duplicates = FabricAttributeService.check_duplicate_images(
                 #     session=session,
                 #     upload_file_ids=upload_file_ids
                 # )
                 # if duplicates:
                 #     raise BadRequestException(
-                #         f"您上传的 {', '.join(duplicates)} 图片已存在，请上传其他图片"
+                #         f"您上传的 {', '.join(duplicates)} 图片已存在,请上传其他图片"
                 #     )
 
                 # 软删除旧的图片绑定
@@ -307,7 +308,7 @@ class FabricAttributeService:
             raise
         except Exception as e:
             session.rollback()
-            logger.error(f"面料数据更新失败: {fabric_attribute_id}, 错误: {str(e)}")
+            logger.error(f"面料数据更新失败: {fabric_attribute_id}, 错误: {str(e)}", exc_info=True)
             raise BadRequestException(f"面料数据更新失败: {str(e)}")
 
     @staticmethod
@@ -377,7 +378,7 @@ class FabricAttributeService:
             raise
         except Exception as e:
             session.rollback()
-            logger.error(f"面料数据删除失败: {fabric_attribute_id}, 错误: {str(e)}")
+            logger.error(f"面料数据删除失败: {fabric_attribute_id}, 错误: {str(e)}", exc_info=True)
             raise BadRequestException(f"面料数据删除失败: {str(e)}")
 
     @staticmethod
@@ -419,6 +420,7 @@ class FabricAttributeService:
                     "id": fabric_attribute_id,
                     "error": str(e)
                 })
+                logger.error(f"批量删除失败 - ID: {fabric_attribute_id}, 错误: {str(e)}")
 
         return {
             "total": len(fabric_attribute_ids),
@@ -445,35 +447,43 @@ class FabricAttributeService:
         Returns:
             FabricAttribute: 面料属性
         """
-        statement = select(FabricAttribute).where(
-            FabricAttribute.id == fabric_attribute_id,
-            FabricAttribute.is_deleted == False
-        )
-        fabric_attribute = session.exec(statement).first()
-
-        if not fabric_attribute:
-            return None
-
-        if include_images:
-            # 加载图片信息
-            images_statement = select(FabricImage).where(
-                FabricImage.fabric_attribute_id == fabric_attribute_id,
-                FabricImage.is_deleted == False
-            ).order_by(FabricImage.sort_order)
-
-            images = session.exec(images_statement).all()
-
-            # 加载上传文件信息
-            for image in images:
-                upload_file_statement = select(UploadFile).where(
-                    UploadFile.id == image.upload_file_id,
-                    UploadFile.is_deleted == False
+        try:
+            # 🔥 核心修复：使用 no_autoflush 块
+            with session.no_autoflush:
+                statement = select(FabricAttribute).where(
+                    FabricAttribute.id == fabric_attribute_id,
+                    FabricAttribute.is_deleted == False
                 )
-                image.upload_file = session.exec(upload_file_statement).first()
+                fabric_attribute = session.exec(statement).first()
 
-            fabric_attribute.images = images
+                if not fabric_attribute:
+                    return None
 
-        return fabric_attribute
+                if include_images:
+                    # 加载图片信息
+                    images_statement = select(FabricImage).where(
+                        FabricImage.fabric_attribute_id == fabric_attribute_id,
+                        FabricImage.is_deleted == False
+                    ).order_by(FabricImage.sort_order)
+
+                    images = session.exec(images_statement).all()
+
+                    # 加载上传文件信息
+                    for image in images:
+                        if image.upload_file_id:  # 🔥 检查是否为 None
+                            upload_file_statement = select(UploadFile).where(
+                                UploadFile.id == image.upload_file_id,
+                                UploadFile.is_deleted == False
+                            )
+                            image.upload_file = session.exec(upload_file_statement).first()
+
+                    fabric_attribute.images = images
+
+                return fabric_attribute
+
+        except Exception as e:
+            logger.error(f"查询面料数据失败: {fabric_attribute_id}, 错误: {str(e)}", exc_info=True)
+            raise
 
     @staticmethod
     def list(
@@ -517,91 +527,118 @@ class FabricAttributeService:
         Returns:
             dict: 查询结果
         """
-        # 构建查询条件
-        conditions = [FabricAttribute.is_deleted == False]
+        try:
+            # 🔥 核心修复：使用 no_autoflush 块
+            with session.no_autoflush:
+                # 构建查询条件
+                conditions = [FabricAttribute.is_deleted == False]
 
-        # 关键词模糊搜索
-        if keyword:
-            keyword_pattern = f"%{keyword}%"
-            conditions.append(
-                or_(
-                    FabricAttribute.product_name.like(keyword_pattern),
-                    FabricAttribute.production_code.like(keyword_pattern),
-                    FabricAttribute.composition.like(keyword_pattern),
-                    FabricAttribute.color.like(keyword_pattern)
+                # 关键词模糊搜索
+                if keyword:
+                    keyword_pattern = f"%{keyword}%"
+                    conditions.append(
+                        or_(
+                            FabricAttribute.product_name.like(keyword_pattern),
+                            FabricAttribute.production_code.like(keyword_pattern),
+                            FabricAttribute.composition.like(keyword_pattern),
+                            FabricAttribute.color.like(keyword_pattern)
+                        )
+                    )
+
+                # 精确匹配条件
+                if product_name:
+                    conditions.append(FabricAttribute.product_name.like(f"%{product_name}%"))
+                if production_code:
+                    conditions.append(FabricAttribute.production_code.like(f"%{production_code}%"))
+                if composition:
+                    conditions.append(FabricAttribute.composition.like(f"%{composition}%"))
+                if color:
+                    conditions.append(FabricAttribute.color.like(f"%{color}%"))
+                if elasticity:
+                    conditions.append(FabricAttribute.elasticity == elasticity)
+                if pattern:
+                    conditions.append(FabricAttribute.pattern == pattern)
+                if created_by:
+                    conditions.append(FabricAttribute.created_by == created_by)
+
+                # 日期范围
+                if start_date:
+                    conditions.append(FabricAttribute.created_at >= start_date)
+                if end_date:
+                    # 包含结束日期当天的所有数据
+                    end_datetime = end_date.replace(hour=23, minute=59, second=59, microsecond=999999)
+                    conditions.append(FabricAttribute.created_at <= end_datetime)
+
+                # 查询总数
+                count_statement = select(func.count(FabricAttribute.id)).where(and_(*conditions))
+                total = session.exec(count_statement).one()
+
+                # 构建查询语句
+                statement = select(FabricAttribute).where(and_(*conditions))
+
+                # 排序
+                sort_column = getattr(FabricAttribute, sort_by, FabricAttribute.created_at)
+                if sort_order == "desc":
+                    statement = statement.order_by(sort_column.desc())
+                else:
+                    statement = statement.order_by(sort_column.asc())
+
+                # 分页
+                offset = (page - 1) * page_size
+                statement = statement.offset(offset).limit(page_size)
+
+                # 执行查询
+                fabric_attributes = session.exec(statement).all()
+
+                # 🔥 核心修复：在 no_autoflush 块内加载关联数据
+                for fabric_attribute in fabric_attributes:
+                    # 查询该面料的所有图片（主图 + 辅图）
+                    images_statement = select(FabricImage).where(
+                        FabricImage.fabric_attribute_id == fabric_attribute.id,
+                        FabricImage.is_deleted == False
+                    ).order_by(FabricImage.sort_order.asc())
+
+                    images = session.exec(images_statement).all()
+
+                    # 为每张图片加载上传文件信息
+                    for image in images:
+                        if image.upload_file_id:  # 🔥 检查是否为 None
+                            upload_file_statement = select(UploadFile).where(
+                                UploadFile.id == image.upload_file_id,
+                                UploadFile.is_deleted == False
+                            )
+                            upload_file = session.exec(upload_file_statement).first()
+
+                            # 🔥 只有当文件存在时才设置
+                            if upload_file:
+                                image.upload_file = upload_file
+                            else:
+                                logger.warning(
+                                    f"上传文件不存在 - "
+                                    f"image_id: {image.id}, "
+                                    f"upload_file_id: {image.upload_file_id}"
+                                )
+
+                    # 🔥 手动设置 images 关系
+                    fabric_attribute.images = images
+
+                logger.info(
+                    f"查询面料数据列表成功 - "
+                    f"总数: {total}, 返回: {len(fabric_attributes)} 条, "
+                    f"页码: {page}, 每页: {page_size}"
                 )
-            )
 
-        # 精确匹配条件
-        if product_name:
-            conditions.append(FabricAttribute.product_name.like(f"%{product_name}%"))
-        if production_code:
-            conditions.append(FabricAttribute.production_code.like(f"%{production_code}%"))
-        if composition:
-            conditions.append(FabricAttribute.composition.like(f"%{composition}%"))
-        if color:
-            conditions.append(FabricAttribute.color.like(f"%{color}%"))
-        if elasticity:
-            conditions.append(FabricAttribute.elasticity == elasticity)
-        if pattern:
-            conditions.append(FabricAttribute.pattern == pattern)
-        if created_by:
-            conditions.append(FabricAttribute.created_by == created_by)
+                return {
+                    "data": fabric_attributes,
+                    "total": total,
+                    "page": page,
+                    "page_size": page_size,
+                    "has_more": offset + len(fabric_attributes) < total
+                }
 
-        # 日期范围
-        if start_date:
-            conditions.append(FabricAttribute.created_at >= start_date)
-        if end_date:
-            conditions.append(FabricAttribute.created_at <= end_date)
-
-        # 查询总数
-        count_statement = select(func.count(FabricAttribute.id)).where(and_(*conditions))
-        total = session.exec(count_statement).one()
-
-        # 构建查询语句
-        statement = select(FabricAttribute).where(and_(*conditions))
-
-        # 排序
-        if sort_order == "desc":
-            statement = statement.order_by(col(getattr(FabricAttribute, sort_by)).desc())
-        else:
-            statement = statement.order_by(col(getattr(FabricAttribute, sort_by)).asc())
-
-        # 分页
-        offset = (page - 1) * page_size
-        statement = statement.offset(offset).limit(page_size)
-
-        # 执行查询
-        fabric_attributes = session.exec(statement).all()
-
-        # ✅ 关键修改：加载完整的图片信息（包含所有图片）
-        for fabric_attribute in fabric_attributes:
-            # 查询该面料的所有图片（主图 + 辅图）
-            images_statement = select(FabricImage).where(
-                FabricImage.fabric_attribute_id == fabric_attribute.id,
-                FabricImage.is_deleted == False
-            ).order_by(FabricImage.sort_order.asc())
-
-            images = session.exec(images_statement).all()
-
-            # 为每张图片加载上传文件信息
-            for image in images:
-                upload_file_statement = select(UploadFile).where(
-                    UploadFile.id == image.upload_file_id,
-                    UploadFile.is_deleted == False
-                )
-                image.upload_file = session.exec(upload_file_statement).first()
-
-            # ✅ 手动设置 images 关系（这样计算字段才能访问）
-            fabric_attribute.images = images
-
-        return {
-            "data": fabric_attributes,
-            "total": total,
-            "page": page,  # ✅ 新增
-            "page_size": page_size,  # ✅ 新增
-            "has_more": offset + len(fabric_attributes) < total
-        }
+        except Exception as e:
+            logger.error(f"查询面料数据列表失败, 错误: {str(e)}", exc_info=True)
+            raise
 
     @staticmethod
     def search_by_field(
@@ -628,59 +665,83 @@ class FabricAttributeService:
         Raises:
             BadRequestException: 字段名不合法
         """
-        # 验证字段名
-        valid_fields = [
-            "product_name", "production_code", "composition",
-            "weight", "color", "elasticity", "pattern", "remark"
-        ]
-        if field_name not in valid_fields:
-            raise BadRequestException(f"不支持的搜索字段: {field_name}")
+        try:
+            # 验证字段名
+            valid_fields = [
+                "product_name", "production_code", "composition",
+                "weight", "color", "elasticity", "pattern", "remark"
+            ]
+            if field_name not in valid_fields:
+                raise BadRequestException(f"不支持的搜索字段: {field_name}")
 
-        # 构建查询条件
-        field_attr = getattr(FabricAttribute, field_name)
-        conditions = [
-            FabricAttribute.is_deleted == False,
-            field_attr.like(f"%{field_value}%")
-        ]
+            # 🔥 核心修复：使用 no_autoflush 块
+            with session.no_autoflush:
+                # 构建查询条件
+                field_attr = getattr(FabricAttribute, field_name)
+                conditions = [
+                    FabricAttribute.is_deleted == False,
+                    field_attr.like(f"%{field_value}%")
+                ]
 
-        # 查询总数
-        count_statement = select(func.count(FabricAttribute.id)).where(and_(*conditions))
-        total = session.exec(count_statement).one()
+                # 查询总数
+                count_statement = select(func.count(FabricAttribute.id)).where(and_(*conditions))
+                total = session.exec(count_statement).one()
 
-        # 构建查询语句
-        statement = select(FabricAttribute).where(and_(*conditions))
-        statement = statement.order_by(FabricAttribute.created_at.desc())
+                # 构建查询语句
+                statement = select(FabricAttribute).where(and_(*conditions))
+                statement = statement.order_by(FabricAttribute.created_at.desc())
 
-        # 分页
-        offset = (page - 1) * page_size
-        statement = statement.offset(offset).limit(page_size)
+                # 分页
+                offset = (page - 1) * page_size
+                statement = statement.offset(offset).limit(page_size)
 
-        # 执行查询
-        fabric_attributes = session.exec(statement).all()
+                # 执行查询
+                fabric_attributes = session.exec(statement).all()
 
-        # 加载图片信息
-        for fabric_attribute in fabric_attributes:
-            images_statement = select(FabricImage).where(
-                FabricImage.fabric_attribute_id == fabric_attribute.id,
-                FabricImage.is_deleted == False
-            ).order_by(FabricImage.sort_order)
+                # 加载图片信息
+                for fabric_attribute in fabric_attributes:
+                    images_statement = select(FabricImage).where(
+                        FabricImage.fabric_attribute_id == fabric_attribute.id,
+                        FabricImage.is_deleted == False
+                    ).order_by(FabricImage.sort_order)
 
-            images = session.exec(images_statement).all()
+                    images = session.exec(images_statement).all()
 
-            # 加载上传文件信息
-            for image in images:
-                upload_file_statement = select(UploadFile).where(
-                    UploadFile.id == image.upload_file_id,
-                    UploadFile.is_deleted == False
+                    # 加载上传文件信息
+                    for image in images:
+                        if image.upload_file_id:  # 🔥 检查是否为 None
+                            upload_file_statement = select(UploadFile).where(
+                                UploadFile.id == image.upload_file_id,
+                                UploadFile.is_deleted == False
+                            )
+                            upload_file = session.exec(upload_file_statement).first()
+
+                            if upload_file:
+                                image.upload_file = upload_file
+
+                    fabric_attribute.images = images
+
+                logger.info(
+                    f"按字段搜索成功 - "
+                    f"字段: {field_name}, 值: {field_value}, "
+                    f"总数: {total}, 返回: {len(fabric_attributes)} 条"
                 )
-                image.upload_file = session.exec(upload_file_statement).first()
 
-            fabric_attribute.images = images
+                return {
+                    "data": fabric_attributes,
+                    "total": total,
+                    "page": page,
+                    "page_size": page_size,
+                    "has_more": offset + len(fabric_attributes) < total
+                }
 
-        return {
-            "data": fabric_attributes,
-            "total": total,
-            "page": page,  # ✅ 必须返回
-            "page_size": page_size,  # ✅ 必须返回
-            "has_more": offset + len(fabric_attributes) < total
-        }
+        except BadRequestException:
+            raise
+        except Exception as e:
+            logger.error(
+                f"按字段搜索失败 - "
+                f"字段: {field_name}, 值: {field_value}, "
+                f"错误: {str(e)}",
+                exc_info=True
+            )
+            raise BadRequestException(f"搜索失败: {str(e)}")
