@@ -193,7 +193,12 @@ class FabricAttribute(SnowflakeSQLModel, FabricAttributeBase, table=True):
 
     # 关系
     images: list["FabricImage"] = Relationship(back_populates="fabric_attribute")
-
+    # ✅ 新增：创建人名称（非数据库字段，仅用于返回）
+    created_by_name: Optional[str] = Field(
+        default=None,
+        sa_column=None,  # ← 不映射到数据库列
+        description="创建人名称"
+    )
 
 # ==================== 公开模型 ====================
 
@@ -289,6 +294,11 @@ class FabricAttributePublic(FabricAttributeBase, SnowflakeSQLModel):
     external_id: Optional[str | None] = None
     remark: Optional[str | None] = None
     images: list[FabricImagePublic] = []
+    # ✅ 新增：创建人名称
+    created_by_name: Optional[str] = Field(
+        default=None,
+        description="创建人名称"
+    )
 
     # ✅ 新增：主图（计算字段）
     @computed_field
