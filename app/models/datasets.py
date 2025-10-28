@@ -195,11 +195,11 @@ class FabricAttribute(SnowflakeSQLModel, FabricAttributeBase, table=True):
     images: list["FabricImage"] = Relationship(back_populates="fabric_attribute")
     # ✅ 新增：创建人名称（非数据库字段，仅用于返回）
     # ✅ 确保这个字段定义正确
-    created_by_name: Optional[str] = Field(
-        default=None,
-        sa_column=None,  # 告诉 SQLAlchemy 这不是数据库列
-        exclude=True,  # 从 ORM 查询中排除
-    )
+    # created_by_name: Optional[str] = Field(
+    #     default=None,
+    #     sa_column=None,  # 告诉 SQLAlchemy 这不是数据库列
+    #     exclude=True,  # 从 ORM 查询中排除
+    # )
 
 # ==================== 公开模型 ====================
 

@@ -437,10 +437,16 @@ async def list_fabric_attributes(
 
         # ✅ 直接在这里设置创建人名称
         # ✅ 判断 result 和 data 是否存在
-        if result and result.get("data"):
-            for item in result["data"]:
-                item.created_by_name = current_user.name  # 或 current_user.name
+        data_with_names = []
+        for item in result["data"]:
+            # 将 SQLModel 对象转换为字典
+            item_dict = item.model_dump()
 
+            # 添加 created_by_name
+            item_dict["created_by_name"] = current_user.name  # 或 current_user.username
+
+            # 构造响应对象
+            data_with_names.append(FabricAttributePublic(**item_dict))
         return FabricAttributesPublic(
             data=[FabricAttributePublic.model_validate(item) for item in result["data"]],
             total=result["total"],
