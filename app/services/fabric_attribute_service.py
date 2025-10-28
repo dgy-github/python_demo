@@ -202,6 +202,114 @@ class FabricAttributeService:
             logger.error(f"面料数据创建失败, 错误: {str(e)}", exc_info=True)
             raise BadRequestException(f"面料数据创建失败: {str(e)}")
 
+    # @staticmethod
+    # def update(
+    #         *,
+    #         session: Session,
+    #         user_id: str,
+    #         fabric_attribute_id: str,
+    #         fabric_data: FabricAttributeUpdate,
+    #         images: Optional[list[FabricImageCreate]] = None
+    # ) -> FabricAttribute:
+    #     """
+    #     更新面料数据
+    #
+    #     Args:
+    #         session: 数据库会话
+    #         user_id: 用户ID
+    #         fabric_attribute_id: 面料属性ID
+    #         fabric_data: 面料数据（属性信息）
+    #         images: 图片列表（如果提供，则完全替换现有图片）
+    #
+    #     Returns:
+    #         FabricAttribute: 更新后的面料属性
+    #
+    #     Raises:
+    #         BadRequestException: 更新失败
+    #     """
+    #     try:
+    #         # 1. 查询面料属性
+    #         statement = select(FabricAttribute).where(
+    #             FabricAttribute.id == fabric_attribute_id,
+    #             FabricAttribute.is_deleted == False
+    #         )
+    #         fabric_attribute = session.exec(statement).first()
+    #
+    #         if not fabric_attribute:
+    #             raise BadRequestException("面料数据不存在或已被删除")
+    #
+    #         # 2. 权限检查（可选）
+    #         # if str(fabric_attribute.created_by) != str(user_id):
+    #         #     raise BadRequestException("无权限修改此面料数据")
+    #
+    #         # 3. 更新面料属性信息
+    #         update_data = fabric_data.model_dump(exclude_unset=True)
+    #         for key, value in update_data.items():
+    #             setattr(fabric_attribute, key, value)
+    #
+    #         fabric_attribute.updated_by = str(user_id)
+    #         fabric_attribute.updated_at = datetime.now()
+    #
+    #         # 4. 如果提供了图片列表，则更新图片绑定
+    #         if images is not None:
+    #             # 验证图片数量和类型
+    #             FabricAttributeService.validate_images(images)
+    #
+    #             # 检查上传文件是否存在
+    #             upload_file_ids = [img.upload_file_id for img in images]
+    #             FabricAttributeService.check_upload_files_exist(
+    #                 session=session,
+    #                 upload_file_ids=upload_file_ids,
+    #                 user_id=user_id
+    #             )
+    #
+    #             # 检查图片是否重复（可选）
+    #             # duplicates = FabricAttributeService.check_duplicate_images(
+    #             #     session=session,
+    #             #     upload_file_ids=upload_file_ids
+    #             # )
+    #             # if duplicates:
+    #             #     raise BadRequestException(
+    #             #         f"您上传的 {', '.join(duplicates)} 图片已存在,请上传其他图片"
+    #             #     )
+    #
+    #             # 软删除旧的图片绑定
+    #             old_images_statement = select(FabricImage).where(
+    #                 FabricImage.fabric_attribute_id == fabric_attribute_id,
+    #                 FabricImage.is_deleted == False
+    #             )
+    #             old_images = session.exec(old_images_statement).all()
+    #
+    #             for old_image in old_images:
+    #                 old_image.is_deleted = True
+    #                 old_image.updated_by = str(user_id)
+    #                 old_image.updated_at = datetime.now()
+    #
+    #             # 创建新的图片绑定
+    #             for img_data in images:
+    #                 fabric_image = FabricImage(
+    #                     fabric_attribute_id=fabric_attribute.id,
+    #                     upload_file_id=img_data.upload_file_id,
+    #                     image_type=img_data.image_type,
+    #                     sort_order=img_data.sort_order,
+    #                     description=img_data.description,
+    #                     created_by=str(user_id)
+    #                 )
+    #                 session.add(fabric_image)
+    #
+    #         session.commit()
+    #         session.refresh(fabric_attribute)
+    #
+    #         logger.info(f"面料数据更新成功: {fabric_attribute_id}, 用户: {user_id}")
+    #         return fabric_attribute
+    #
+    #     except BadRequestException:
+    #         session.rollback()
+    #         raise
+    #     except Exception as e:
+    #         session.rollback()
+    #         logger.error(f"面料数据更新失败: {fabric_attribute_id}, 错误: {str(e)}", exc_info=True)
+    #         raise BadRequestException(f"面料数据更新失败: {str(e)}")
     @staticmethod
     def update(
             *,
@@ -242,36 +350,36 @@ class FabricAttributeService:
             # if str(fabric_attribute.created_by) != str(user_id):
             #     raise BadRequestException("无权限修改此面料数据")
 
+            # 🔥 修复：正确提取更新数据
+            # ✅ 排除 images 字段，只更新面料属性
+            update_data = fabric_data.model_dump(
+                exclude_unset=True,  # 只包含显式设置的字段
+                exclude={'images'}  # 排除 images 字段
+            )
+
             # 3. 更新面料属性信息
-            update_data = fabric_data.model_dump(exclude_unset=True)
             for key, value in update_data.items():
-                setattr(fabric_attribute, key, value)
+                if hasattr(fabric_attribute, key):  # 🔥 确保字段存在
+                    setattr(fabric_attribute, key, value)
 
             fabric_attribute.updated_by = str(user_id)
             fabric_attribute.updated_at = datetime.now()
 
             # 4. 如果提供了图片列表，则更新图片绑定
-            if images is not None:
+            # 🔥 修复：从 fabric_data 中提取 images
+            images_to_update = fabric_data.images if hasattr(fabric_data, 'images') and fabric_data.images else images
+
+            if images_to_update is not None:
                 # 验证图片数量和类型
-                FabricAttributeService.validate_images(images)
+                FabricAttributeService.validate_images(images_to_update)
 
                 # 检查上传文件是否存在
-                upload_file_ids = [img.upload_file_id for img in images]
+                upload_file_ids = [img.upload_file_id for img in images_to_update]
                 FabricAttributeService.check_upload_files_exist(
                     session=session,
                     upload_file_ids=upload_file_ids,
                     user_id=user_id
                 )
-
-                # 检查图片是否重复（可选）
-                # duplicates = FabricAttributeService.check_duplicate_images(
-                #     session=session,
-                #     upload_file_ids=upload_file_ids
-                # )
-                # if duplicates:
-                #     raise BadRequestException(
-                #         f"您上传的 {', '.join(duplicates)} 图片已存在,请上传其他图片"
-                #     )
 
                 # 软删除旧的图片绑定
                 old_images_statement = select(FabricImage).where(
@@ -286,7 +394,7 @@ class FabricAttributeService:
                     old_image.updated_at = datetime.now()
 
                 # 创建新的图片绑定
-                for img_data in images:
+                for img_data in images_to_update:
                     fabric_image = FabricImage(
                         fabric_attribute_id=fabric_attribute.id,
                         upload_file_id=img_data.upload_file_id,
